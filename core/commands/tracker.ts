@@ -245,6 +245,133 @@ export async function cmdDeleteIssue(positional: string[], flags: Record<string,
   out({ deleted: true, identifier: issue.identifier })
 }
 
+export type IssueUpdateInput = {
+  identifier: string
+  title?: string
+  description?: string
+  priority?: string
+  status?: string
+  assignee?: string | null
+  due_date?: number | null
+  estimation?: number | null
+  milestone?: string | null
+  component?: string | null
+}
+
+export async function batchUpdateIssues(updates: IssueUpdateInput[]): Promise<any[]> {
+  if (!Array.isArray(updates) || updates.length === 0) return []
+  const client = await getClient()
+  const ops = await getOpsClient()
+  return Promise.all(updates.map(async (u) => {
+    try {
+      if (!u?.identifier) throw new Error('identifier is required')
+      const issue = await resolveIssue(client, u.identifier)
+      const changes: any = {}
+      if (u.title !== undefined) changes.title = u.title
+      if (u.priority !== undefined) changes.priority = PRIORITY_MAP[u.priority.toLowerCase()] ?? parseInt(u.priority)
+      if (u.status !== undefined) changes.status = u.status
+      if (u.assignee !== undefined) changes.assignee = u.assignee === null || u.assignee === 'null' ? null : u.assignee
+      if (u.due_date !== undefined) changes.dueDate = u.due_date === null ? null : u.due_date
+      if (u.estimation !== undefined) changes.estimation = u.estimation === null ? null : u.estimation
+      if (u.milestone !== undefined) changes.milestone = u.milestone === null || u.milestone === 'null' ? null : u.milestone
+      if (u.component !== undefined) changes.component = u.component === null || u.component === 'null' ? null : u.component
+      const hasDescription = u.description !== undefined
+      if (!hasDescription && Object.keys(changes).length === 0) {
+        return { identifier: u.identifier, error: 'no fields specified' }
+      }
+      if (Object.keys(changes).length > 0) await ops.updateDoc(C.Issue, issue.space, issue._id, changes)
+      if (hasDescription) await setDescription(C.Issue, issue._id, issue.space, u.description as string, issue.description as string | undefined)
+      return { identifier: issue.identifier, updated: true }
+    } catch (e: any) {
+      return { identifier: u?.identifier, error: e?.message ?? String(e) }
+    }
+  }))
+}
+
+export type IssueCreateInput = {
+  project: string
+  title: string
+  description?: string
+  priority?: string
+  status?: string
+  assignee?: string
+  estimation?: number
+  milestone?: string
+  component?: string
+  parent?: string
+  due_date?: number
+}
+
+export async function batchCreateIssues(creates: IssueCreateInput[]): Promise<any[]> {
+  if (!Array.isArray(creates) || creates.length === 0) return []
+  const ops = await getOpsClient()
+  const allProjects = await ops.findAll(C.Project, {})
+  const projectCache = new Map<string, any>()
+  const results: any[] = []
+  // Process strictly serially so the per-project number counter is always read fresh
+  // from the latest committed state — no race with the previous create in the queue.
+  for (const c of creates) {
+    try {
+      if (!c?.project) { results.push({ error: 'project is required' }); continue }
+      if (!c?.title) { results.push({ error: 'title is required' }); continue }
+      let proj = projectCache.get(c.project)
+      if (!proj) {
+        proj = allProjects.find((p: any) => p.identifier === c.project || p._id === c.project)
+        if (!proj) { results.push({ error: `Project not found: ${c.project}` }); continue }
+        projectCache.set(c.project, proj)
+      }
+      const last = await ops.findAll(C.Issue, { space: proj._id }, { sort: { number: -1 }, limit: 1 })
+      const nextNumber = last.length > 0 ? ((last[0] as any).number ?? 0) + 1 : 1
+      const identifier = `${proj.identifier}-${nextNumber}`
+      const attrs: any = {
+        title: c.title,
+        priority: c.priority ? (PRIORITY_MAP[c.priority.toLowerCase()] ?? 3) : 3,
+        number: nextNumber, identifier,
+        rank: '0|z:', comments: 0, attachments: 0, relations: [],
+        status: c.status ?? '69f9ce2978817e3faedc4c17',
+        kind: 'tracker:taskTypes:Issue' as any,
+        estimation: 0,
+      }
+      if (c.assignee) attrs.assignee = c.assignee
+      if (c.due_date !== undefined) attrs.dueDate = c.due_date
+      if (c.estimation !== undefined) attrs.estimation = c.estimation
+      if (c.milestone) attrs.milestone = c.milestone
+      if (c.component) attrs.component = c.component
+      let attachedTo: any = proj._id
+      let attachedToClass: any = C.Project
+      let collection = 'issues'
+      if (c.parent) {
+        const parent = await ops.findOne(C.Issue, { identifier: c.parent })
+        if (!parent) { results.push({ error: `Parent issue not found: ${c.parent}` }); continue }
+        attachedTo = parent._id
+        attachedToClass = C.Issue
+        collection = 'subIssues'
+      }
+      const id = await ops.addCollection(C.Issue, proj._id, attachedTo, attachedToClass, collection, attrs)
+      if (c.description) await setDescription(C.Issue, id, proj._id, c.description)
+      results.push({ created: true, identifier, _id: id })
+    } catch (e: any) {
+      results.push({ error: e?.message ?? String(e) })
+    }
+  }
+  return results
+}
+
+export async function batchDeleteIssues(identifiers: string[]): Promise<any[]> {
+  if (!Array.isArray(identifiers) || identifiers.length === 0) return []
+  const client = await getClient()
+  const ops = await getOpsClient()
+  return Promise.all(identifiers.map(async (id) => {
+    try {
+      const issue = await resolveIssue(client, id)
+      await ops.removeDoc(C.Issue, issue.space, issue._id)
+      return { identifier: issue.identifier, deleted: true }
+    } catch (e: any) {
+      return { identifier: id, error: e?.message ?? String(e) }
+    }
+  }))
+}
+
 export async function cmdMoveIssue(positional: string[], flags: Record<string, string | boolean>): Promise<void> {
   const id = positional[0]
   if (!id) die('move-issue IDENTIFIER [--parent PARENT_IDENTIFIER | --top-level]')

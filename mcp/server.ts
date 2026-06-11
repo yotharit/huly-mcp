@@ -43,6 +43,7 @@ import {
   cmdIssues, cmdIssue, cmdStatuses, cmdCreateIssue, cmdUpdateIssue, cmdDeleteIssue,
   cmdMoveIssue, cmdSetMilestone, cmdSetComponent,
   cmdAddRelation, cmdListRelations, cmdRemoveRelation, cmdTemplates,
+  batchUpdateIssues, batchCreateIssues, batchDeleteIssues,
 } from '../core/commands/tracker.js'
 import { cmdAddComment, cmdListComments, cmdUpdateComment, cmdDeleteComment } from '../core/commands/comments.js'
 import { cmdMilestones, cmdGetMilestone, cmdCreateMilestone, cmdUpdateMilestone, cmdDeleteMilestone } from '../core/commands/milestones.js'
@@ -72,6 +73,8 @@ import {
 import { cmdListCardSpaces, cmdListMasterTags, cmdCreateCard, cmdListCards, cmdGetCard, cmdUpdateCard, cmdDeleteCard } from '../core/commands/cards.js'
 import { cmdUploadFile, cmdAddAttachment, cmdAddIssueAttachment, cmdAddDocumentAttachment, cmdListAttachments, cmdGetAttachment, cmdDownloadAttachment, cmdUpdateAttachment, cmdDeleteAttachment, cmdPinAttachment } from '../core/commands/attachments.js'
 import { cmdListCustomFields, cmdGetCustomFieldValues, cmdSetCustomField } from '../core/commands/customfields.js'
+import { getClient } from '../core/lib/client.js'
+import { resolveIssue } from '../core/lib/resolvers.js'
 
 async function run(fn: () => Promise<void>): Promise<unknown> {
   captureStart()
@@ -110,10 +113,14 @@ const TOOLS = [
 
   // ----- 3. Issues -----
   { name: 'huly_list_issues', description: 'List issues with filters.', inputSchema: { type: 'object', properties: { project: { type: 'string' }, status: { type: 'string' }, assignee: { type: 'string' }, priority: { type: 'string' }, title_search: { type: 'string' }, parent: { type: 'string' }, top_level: { type: 'boolean' }, limit: { type: 'number' } } } },
-  { name: 'huly_get_issue', description: 'Get a single issue.', inputSchema: { type: 'object', properties: { identifier: { type: 'string' } }, required: ['identifier'] } },
-  { name: 'huly_create_issue', description: 'Create a new issue.', inputSchema: { type: 'object', properties: { project: { type: 'string' }, title: { type: 'string' }, description: { type: 'string' }, priority: { type: 'string' }, assignee: { type: 'string' }, parent: { type: 'string' }, estimation: { type: 'number' }, milestone: { type: 'string' }, component: { type: 'string' }, status: { type: 'string' }, due_date: { type: 'number' } }, required: ['project', 'title'] } },
-  { name: 'huly_update_issue', description: 'Update issue fields.', inputSchema: { type: 'object', properties: { identifier: { type: 'string' }, title: { type: 'string' }, description: { type: 'string' }, priority: { type: 'string' }, status: { type: 'string' }, assignee: { type: 'string' }, estimation: { type: 'number' }, milestone: { type: 'string' }, component: { type: 'string' }, due_date: { type: 'number' } }, required: ['identifier'] } },
-  { name: 'huly_delete_issue', description: 'Delete an issue.', inputSchema: { type: 'object', properties: { identifier: { type: 'string' }, confirmed: { type: 'boolean' } }, required: ['identifier', 'confirmed'] } },
+  { name: 'huly_get_issue', description: 'Get a single issue. For multiple issues, prefer huly_get_issues (one round-trip, fetched in parallel).', inputSchema: { type: 'object', properties: { identifier: { type: 'string' } }, required: ['identifier'] } },
+  { name: 'huly_get_issues', description: 'Get multiple issues by identifier in parallel (one round-trip). Use this instead of N huly_get_issue calls.', inputSchema: { type: 'object', properties: { identifiers: { type: 'array', items: { type: 'string' } } }, required: ['identifiers'] } },
+  { name: 'huly_create_issue', description: 'Create a new issue. For multiple issues, prefer huly_create_issues (one round-trip; numbers are pre-allocated per project so writes run in parallel).', inputSchema: { type: 'object', properties: { project: { type: 'string' }, title: { type: 'string' }, description: { type: 'string' }, priority: { type: 'string' }, assignee: { type: 'string' }, parent: { type: 'string' }, estimation: { type: 'number' }, milestone: { type: 'string' }, component: { type: 'string' }, status: { type: 'string' }, due_date: { type: 'number' } }, required: ['project', 'title'] } },
+  { name: 'huly_create_issues', description: 'Create multiple issues in one round-trip. Processed strictly in queue order on the server (no number-allocation race). Use this instead of calling huly_create_issue N times.', inputSchema: { type: 'object', properties: { creates: { type: 'array', items: { type: 'object', properties: { project: { type: 'string' }, title: { type: 'string' }, description: { type: 'string' }, priority: { type: 'string' }, status: { type: 'string' }, assignee: { type: 'string' }, parent: { type: 'string' }, estimation: { type: 'number' }, milestone: { type: 'string' }, component: { type: 'string' }, due_date: { type: 'number' } }, required: ['project', 'title'] } } }, required: ['creates'] } },
+  { name: 'huly_update_issue', description: 'Update issue fields. For multiple issues, prefer huly_update_issues (parallel).', inputSchema: { type: 'object', properties: { identifier: { type: 'string' }, title: { type: 'string' }, description: { type: 'string' }, priority: { type: 'string' }, status: { type: 'string' }, assignee: { type: 'string' }, estimation: { type: 'number' }, milestone: { type: 'string' }, component: { type: 'string' }, due_date: { type: 'number' } }, required: ['identifier'] } },
+  { name: 'huly_update_issues', description: 'Update multiple issues in parallel (one round-trip). Use instead of N huly_update_issue calls.', inputSchema: { type: 'object', properties: { updates: { type: 'array', items: { type: 'object', properties: { identifier: { type: 'string' }, title: { type: 'string' }, description: { type: 'string' }, priority: { type: 'string' }, status: { type: 'string' }, assignee: { type: 'string' }, estimation: { type: 'number' }, milestone: { type: 'string' }, component: { type: 'string' }, due_date: { type: 'number' } }, required: ['identifier'] } } }, required: ['updates'] } },
+  { name: 'huly_delete_issue', description: 'Delete an issue. For multiple issues, prefer huly_delete_issues (parallel).', inputSchema: { type: 'object', properties: { identifier: { type: 'string' }, confirmed: { type: 'boolean' } }, required: ['identifier', 'confirmed'] } },
+  { name: 'huly_delete_issues', description: 'Delete multiple issues in parallel (one round-trip). IRREVERSIBLE — must pass confirmed:true.', inputSchema: { type: 'object', properties: { identifiers: { type: 'array', items: { type: 'string' } }, confirmed: { type: 'boolean' } }, required: ['identifiers', 'confirmed'] } },
   { name: 'huly_move_issue', description: 'Move issue parent (or to top-level).', inputSchema: { type: 'object', properties: { identifier: { type: 'string' }, parent: { type: 'string' }, top_level: { type: 'boolean' } }, required: ['identifier'] } },
   { name: 'huly_set_milestone', description: 'Set/clear issue milestone.', inputSchema: { type: 'object', properties: { identifier: { type: 'string' }, milestone: { type: 'string', description: '"null" to clear' } }, required: ['identifier'] } },
   { name: 'huly_set_component', description: 'Set/clear issue component.', inputSchema: { type: 'object', properties: { identifier: { type: 'string' }, component: { type: 'string', description: '"null" to clear' } }, required: ['identifier'] } },
@@ -324,6 +331,19 @@ async function handleTool(name: string, i: I) {
     }
     case 'huly_get_issue':
       return ok(await run(() => cmdIssue([i.identifier], {})))
+    case 'huly_get_issues': {
+      const ids: string[] = Array.isArray(i.identifiers) ? i.identifiers : []
+      if (ids.length === 0) return ok([])
+      const client = await getClient()
+      const results = await Promise.all(ids.map(async (id) => {
+        try {
+          return { identifier: id, issue: await resolveIssue(client, id) }
+        } catch (e: any) {
+          return { identifier: id, error: e?.message ?? String(e) }
+        }
+      }))
+      return ok(results)
+    }
     case 'huly_create_issue': {
       const f: I = {}
       if (i.description) f.description = i.description
@@ -353,6 +373,13 @@ async function handleTool(name: string, i: I) {
     case 'huly_delete_issue':
       if (!i.confirmed) throw new CliError('Set confirmed: true to delete.')
       return ok(await run(() => cmdDeleteIssue([i.identifier], { yes: true })))
+    case 'huly_create_issues':
+      return ok(await batchCreateIssues(Array.isArray(i.creates) ? i.creates : []))
+    case 'huly_update_issues':
+      return ok(await batchUpdateIssues(Array.isArray(i.updates) ? i.updates : []))
+    case 'huly_delete_issues':
+      if (!i.confirmed) throw new CliError('Set confirmed: true to delete.')
+      return ok(await batchDeleteIssues(Array.isArray(i.identifiers) ? i.identifiers : []))
     case 'huly_move_issue': {
       const f: I = {}
       if (i.top_level) f['top-level'] = true
@@ -919,7 +946,15 @@ async function handleTool(name: string, i: I) {
 
 const server = new Server(
   { name: 'huly', version: '1.0.0' },
-  { capabilities: { tools: {} } }
+  {
+    capabilities: { tools: {} },
+    instructions:
+      'When you need multiple independent huly_* operations (reads OR writes on different issues/projects/etc.), ' +
+      'issue them as parallel tool calls in a single response — they do not depend on each other. ' +
+      'Prefer the batch tools whenever you have a list to process: ' +
+      'huly_get_issues, huly_create_issues, huly_update_issues, huly_delete_issues. ' +
+      'For fetching a set, lists/searches beat N single-gets.',
+  }
 )
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }))
