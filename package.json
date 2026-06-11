@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "mcp": "tsx mcp/server.ts",
-    "bundle": "rm -rf mcp/build && mkdir -p mcp/build/server && cp mcp/manifest.json mcp/build/manifest.json && esbuild mcp/server.ts --bundle --platform=node --format=cjs '--define:import.meta.url=__importMetaUrl' '--banner:js=var __importMetaUrl=require(\"url\").pathToFileURL(__filename).href;' --outfile=mcp/build/server/index.js && echo '{\"type\":\"commonjs\"}' > mcp/build/server/package.json && cd mcp/build && mcpb pack && mv build.mcpb ../huly.mcpb"
+    "bundle": "rm -rf mcp/build && mkdir -p mcp/build/server && cp mcp/manifest.json mcp/build/manifest.json && cp icon.png mcp/build/icon.png && esbuild mcp/server.ts --bundle --platform=node --format=cjs '--define:import.meta.url=__importMetaUrl' '--banner:js=var __importMetaUrl=require(\"url\").pathToFileURL(__filename).href;' --outfile=mcp/build/server/index.js && echo '{\"type\":\"commonjs\"}' > mcp/build/server/package.json && cd mcp/build && mcpb pack && mv build.mcpb ../huly.mcpb"
   },
   "dependencies": {
     "@hcengineering/api-client": "^0.7.19",

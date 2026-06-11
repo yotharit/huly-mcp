@@ -3,6 +3,7 @@
   "name": "huly",
   "version": "1.0.0",
   "description": "Huly workspace assistant — manage issues, projects, milestones, time tracking, documents and notifications directly from Claude.",
+  "icon": "icon.png",
   "author": {
     "name": "Huly Skill"
   },
