@@ -1,0 +1,63 @@
+{
+  "manifest_version": "0.4",
+  "name": "huly",
+  "version": "1.0.0",
+  "description": "Huly workspace assistant — manage issues, projects, milestones, time tracking, documents and notifications directly from Claude.",
+  "author": {
+    "name": "Huly Skill"
+  },
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/index.js"],
+      "env": {
+        "HULY_URL": "${user_config.huly_url}",
+        "HULY_TOKEN": "${user_config.huly_token}",
+        "HULY_WORKSPACE": "${user_config.huly_workspace}",
+        "HULY_EMAIL": "${user_config.huly_email}",
+        "HULY_INSECURE_TLS": "${user_config.huly_insecure_tls}"
+      }
+    }
+  },
+  "user_config": {
+    "huly_url": {
+      "type": "string",
+      "title": "Huly URL",
+      "description": "Your Huly instance URL",
+      "default": "https://huly.app",
+      "required": false,
+      "sensitive": false
+    },
+    "huly_token": {
+      "type": "string",
+      "title": "API Token",
+      "description": "Generate at: Huly → Settings → API Tokens → Generate token",
+      "required": true,
+      "sensitive": true
+    },
+    "huly_workspace": {
+      "type": "string",
+      "title": "Workspace Slug",
+      "description": "The part after /workbench/ in your Huly URL (e.g. my-team)",
+      "required": true,
+      "sensitive": false
+    },
+    "huly_email": {
+      "type": "string",
+      "title": "Account Email",
+      "description": "Your Huly account email — used to resolve 'me' when assigning issues",
+      "required": true,
+      "sensitive": false
+    },
+    "huly_insecure_tls": {
+      "type": "string",
+      "title": "Disable TLS verification (insecure)",
+      "description": "Set to '1' ONLY if you are behind a corporate proxy that re-signs HTTPS with a self-signed certificate. Disables all TLS certificate checks for this MCP server. Prefer setting NODE_EXTRA_CA_CERTS to your proxy's CA bundle instead.",
+      "default": "",
+      "required": false,
+      "sensitive": false
+    }
+  }
+}

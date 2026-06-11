@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+
+# Secrets — populated from .env.example
+.env
+.env.local
+.env.*.local
+
+# Build output
+dist/
+mcp/build/
+*.tsbuildinfo
+
+# Test / coverage
+coverage/
+.nyc_output/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Claude Code — local-only settings (keep settings.json shared)
+.claude/settings.local.json

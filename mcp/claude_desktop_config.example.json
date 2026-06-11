@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "huly": {
+      "command": "npx",
+      "args": [
+        "tsx",
+        "/Users/yo.tharit/huly-skill/.claude/skills/huly/mcp-server.ts"
+      ],
+      "env": {
+        "HULY_URL": "https://huly.app",
+        "HULY_TOKEN": "your_token_here",
+        "HULY_WORKSPACE": "your_workspace_slug",
+        "HULY_EMAIL": "your_email@example.com"
+      }
+    }
+  }
+}
